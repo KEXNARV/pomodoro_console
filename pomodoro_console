@@ -1,0 +1,70 @@
+#!/bin/bash
+
+CONFIG="$HOME/.config/pomodoro/config"
+STATE="$HOME/.config/pomodoro/state"
+
+if [ "$POMODORO_WINDOW" != "1" ]; then
+    POMODORO_WINDOW=1 kitty --title "Pomodoro" -o font_size=48 -o scrollback_lines=0 -e "$0" &
+    disown
+    exit 0
+fi
+
+source "$CONFIG"
+
+tput civis
+
+cleanup() {
+    tput cnorm
+    exit 0
+}
+
+trap cleanup EXIT INT TERM
+
+init_state() {
+    echo "work $(date +%s) $((WORK_TIME * 60))" > "$STATE"
+}
+
+read_state() {
+    if [ ! -s "$STATE" ]; then
+        init_state
+    fi
+    read mode start_ts duration < "$STATE"
+}
+
+next_period() {
+    if [ "$mode" = "work" ]; then
+        echo "break $(date +%s) $((BREAK_TIME * 60))" > "$STATE"
+        notify-send "Pomodoro" "Descanso!" 2>/dev/null
+    else
+        echo "work $(date +%s) $((WORK_TIME * 60))" > "$STATE"
+        notify-send "Pomodoro" "Trabajo!" 2>/dev/null
+    fi
+}
+
+while true; do
+    read_state
+
+    now=$(date +%s)
+    elapsed=$((now - start_ts))
+    remaining=$((duration - elapsed))
+
+    if [ $remaining -le 0 ]; then
+        next_period
+        continue
+    fi
+
+    mins=$((remaining / 60))
+    secs=$((remaining % 60))
+    time_str=$(printf "%02d:%02d" $mins $secs)
+
+    tput clear
+    tput cup 0 0
+    printf '\033[0;90m●\033[0m'
+
+    tput cup $(($(tput lines)/2)) $(( ($(tput cols)/2) - 2 ))
+    [ "$mode" = "work" ] && printf '\033[1;37m' || printf '\033[1;32m'
+    printf '%s\033[0m' "$time_str"
+
+    read -t 1 -n 1 key 2>/dev/null
+    [ "$key" = "q" ] && exit 0
+done
